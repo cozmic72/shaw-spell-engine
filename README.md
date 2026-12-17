@@ -1,0 +1,63 @@
+# shaw-spell-engine
+
+A Swift library that checks, corrects and completes words typed in Shavian or
+in Latin script, with the tools that build its dictionaries.
+
+This is a copy of the engine inside the Shaw Keys keyboard. The
+`shaw-imperial` repository still has its own copy and does not use this one, and
+nothing keeps the two in step.
+
+## Architecture
+
+**`Sources/SpellingCorrectionKit`** is the library. It depends on nothing but
+Foundation, so that it builds wherever Swift does. `AutocompleteTrie` holds one
+script's dictionary for one dialect, British or American, and `lookUp` answers
+whether a word is valid and which corrections are nearest. Corrections follow
+weighted rules: likely misspellings for each script and, in Latin, neighbouring
+keys.
+
+**`tools`** builds the dictionaries. They are tries in a private binary format,
+one file per script with both dialects inside. Suffixes such as plurals and
+possessives are attached by rule rather than listed word by word.
+`build_trie.py` writes the format and `AutocompleteTrie` reads it. The format
+has no version number, so an old file can be misread: change both together.
+
+**`external/shaw-spell-data`** is a submodule holding the source lexicon,
+`readlex.json`, and the suffix rules, `readlex-affixes.json`.
+
+The library does not bundle the tries or look for them. The host program passes
+a `ResourceLoading` that says where they are.
+
+## Prerequisites
+
+- **Both:** git, GNU make, and Python 3.9 or later. The Python tools use only
+  the standard library.
+- **macOS:** Xcode 16 or later, which provides Swift 6 and XCTest.
+- **Ubuntu:** `sudo apt install git make python3 curl`, and Swift 6.0 or later
+  from [swift.org](https://www.swift.org/install/linux/). Swift needs further
+  system packages: install the ones its installer names before building.
+
+The data submodule is fetched over SSH, so the machine needs a key registered
+with GitHub. It takes about 600 MB on disk once checked out.
+
+This has been built and tested on macOS only. Linux is untested.
+
+## Build and test
+
+In a fresh clone:
+
+```sh
+git submodule update --init
+make build    # the library
+make tries    # the dictionaries, into Resources/
+make test     # Python tests, then Swift tests; builds the tries it needs
+```
+
+`make` alone lists the targets. Everything generated is ignored by git.
+
+Two Swift tests fail, so `make test` exits with an error. Both
+report on the dictionary data, not the engine, and any other failure is new:
+
+- `ShippedDictionaryDataChecks/aConfusableLetterSwapIsCorrectedToTheIntendedWord`,
+  for one of its argument pairs
+- `ShippedDictionaryDataChecks/theLettersISpellOnlyTheCapitalisedPronoun`

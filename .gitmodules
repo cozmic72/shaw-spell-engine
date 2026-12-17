@@ -1,0 +1,4 @@
+[submodule "external/shaw-spell-data"]
+	path = external/shaw-spell-data
+	url = git@github.com:cozmic72/shaw-spell-data.git
+	shallow = true

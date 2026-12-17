@@ -1,0 +1,282 @@
+{
+ "-'_POS_-'": [
+  {
+   "Latn": "-'",
+   "Shaw": "-'",
+   "pos": "POS",
+   "ipa": "",
+   "freq": 179853,
+   "var": "RRP",
+   "lemma": {
+    "Latn": "-'",
+    "pos": "POS",
+    "Shaw": "-'"
+   },
+   "productive": true,
+   "attaches_to": [
+    "NN2"
+   ],
+   "rules": {
+    "Latn": [
+     {
+      "condition": "s"
+     }
+    ],
+    "Shaw": [
+     {
+      "condition": "[𐑕𐑟𐑖𐑠𐑗𐑡]"
+     }
+    ]
+   }
+  }
+ ],
+ "-'s_POS_-'𐑕": [
+  {
+   "Latn": "-'s",
+   "Shaw": "-'𐑕",
+   "pos": "POS",
+   "ipa": "",
+   "freq": 1798532,
+   "var": "RRP",
+   "lemma": {
+    "Latn": "-'",
+    "pos": "POS",
+    "Shaw": "-'"
+   },
+   "productive": true,
+   "attaches_to": [
+    "NN0",
+    "NN1",
+    "NN2",
+    "NP0",
+    "PNI"
+   ],
+   "rules": {
+    "Shaw": [
+     {
+      "condition": "[𐑐𐑑𐑒𐑓𐑔]"
+     }
+    ]
+   }
+  }
+ ],
+ "-'s_POS_-'𐑟": [
+  {
+   "Latn": "-'s",
+   "Shaw": "-'𐑟",
+   "pos": "POS",
+   "ipa": "",
+   "freq": 1798532,
+   "var": "RRP",
+   "lemma": {
+    "Latn": "-'",
+    "pos": "POS",
+    "Shaw": "-'"
+   },
+   "productive": true,
+   "attaches_to": [
+    "NN0",
+    "NN1",
+    "NN2",
+    "NP0",
+    "PNI"
+   ],
+   "rules": {
+    "Latn": [
+     {
+      "condition": ""
+     }
+    ],
+    "Shaw": [
+     {
+      "condition": ""
+     }
+    ]
+   }
+  }
+ ],
+ "-'s_POS_-'𐑩𐑟": [
+  {
+   "Latn": "-'s",
+   "Shaw": "-'𐑩𐑟",
+   "pos": "POS",
+   "ipa": "",
+   "freq": 1798532,
+   "var": "RRP",
+   "lemma": {
+    "Latn": "-'",
+    "pos": "POS",
+    "Shaw": "-'"
+   },
+   "productive": true,
+   "attaches_to": [
+    "NN0",
+    "NN1",
+    "NP0",
+    "PNI"
+   ],
+   "rules": {
+    "Shaw": [
+     {
+      "condition": "[𐑕𐑟𐑖𐑠𐑗𐑡]"
+     }
+    ]
+   }
+  }
+ ],
+ "-s_NN2_-𐑕": [
+  {
+   "Latn": "-s",
+   "Shaw": "-𐑕",
+   "pos": "NN2",
+   "ipa": "s",
+   "freq": 17758705,
+   "var": "RRPVar",
+   "lemma": {
+    "Latn": "-s",
+    "pos": "NN2",
+    "Shaw": "-𐑟"
+   },
+   "productive": true,
+   "attaches_to": [
+    "NN1"
+   ],
+   "rules": {
+    "Shaw": [
+     {
+      "condition": "[𐑐𐑑𐑒𐑓𐑔]"
+     }
+    ]
+   }
+  }
+ ],
+ "-s_NN2_-𐑟": [
+  {
+   "Latn": "-s",
+   "Shaw": "-𐑟",
+   "pos": "NN2",
+   "ipa": "z",
+   "freq": 17758705,
+   "var": "RRPVar",
+   "lemma": {
+    "Latn": "-s",
+    "pos": "NN2",
+    "Shaw": "-𐑟"
+   },
+   "productive": true,
+   "attaches_to": [
+    "NN1"
+   ],
+   "rules": {
+    "Latn": [
+     {
+      "condition": ""
+     }
+    ],
+    "Shaw": [
+     {
+      "condition": ""
+     }
+    ]
+   }
+  }
+ ],
+ "-es_NN2_-𐑩𐑟": [
+  {
+   "Latn": "-es",
+   "Shaw": "-𐑩𐑟",
+   "pos": "NN2",
+   "ipa": "",
+   "freq": 17758705,
+   "var": "RRP",
+   "lemma": {
+    "Latn": "-s",
+    "pos": "NN2",
+    "Shaw": "-𐑟"
+   },
+   "productive": true,
+   "attaches_to": [
+    "NN0",
+    "NN1"
+   ],
+   "rules": {
+    "Latn": [
+     {
+      "condition": "[cs]h"
+     },
+     {
+      "condition": "[sxz]"
+     }
+    ],
+    "Shaw": [
+     {
+      "condition": "[𐑕𐑟𐑖𐑠𐑗𐑡]"
+     }
+    ]
+   }
+  }
+ ],
+ "-ies_NN2_-𐑟": [
+  {
+   "Latn": "-ies",
+   "Shaw": "-𐑟",
+   "pos": "NN2",
+   "ipa": "",
+   "freq": 17758705,
+   "var": "RRP",
+   "lemma": {
+    "Latn": "-s",
+    "pos": "NN2",
+    "Shaw": "-𐑟"
+   },
+   "productive": true,
+   "attaches_to": [
+    "NN1"
+   ],
+   "rules": {
+    "Latn": [
+     {
+      "condition": "[^aeiou]y",
+      "strip": "y"
+     },
+     {
+      "condition": "quy",
+      "strip": "y"
+     }
+    ]
+   }
+  }
+ ],
+ "--like_AJ0_--𐑤𐑲𐑒": [
+  {
+   "Latn": "--like",
+   "Shaw": "--𐑤𐑲𐑒",
+   "pos": "AJ0",
+   "ipa": "",
+   "freq": 0,
+   "var": "RRP",
+   "lemma": {
+    "Latn": "--like",
+    "pos": "AJ0",
+    "Shaw": "--𐑤𐑲𐑒"
+   },
+   "productive": true,
+   "attaches_to": [
+    "AJ0",
+    "NN1"
+   ],
+   "rules": {
+    "Latn": [
+     {
+      "condition": ""
+     }
+    ],
+    "Shaw": [
+     {
+      "condition": ""
+     }
+    ]
+   }
+  }
+ ]
+}

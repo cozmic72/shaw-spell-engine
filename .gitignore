@@ -1,0 +1,13 @@
+# Built by make
+/Resources/
+/Tests/Fixtures/*.bin
+/tools/*-word-frequencies.txt
+.build/
+
+# Python
+__pycache__/
+
+# macOS and Xcode
+.DS_Store
+.swiftpm/
+xcuserdata/
