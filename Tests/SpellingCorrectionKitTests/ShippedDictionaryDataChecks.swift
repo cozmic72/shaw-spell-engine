@@ -231,7 +231,7 @@ struct ShippedDictionaryDataChecks {
     /// apostrophe-free form any more.
     @Test(arguments: [
         ("𐑛𐑴𐑥𐑑", "𐑛𐑴𐑯𐑑"),        // don't, 𐑥 for 𐑯
-        ("𐑤𐑨𐑑𐑕", "𐑤𐑧𐑑𐑕"),        // lets, 𐑨 for 𐑧
+        ("𐑝𐑨𐑮𐑦", "𐑝𐑧𐑮𐑦"),        // very, 𐑨 for 𐑧
         ("𐑔𐑧𐑙𐑒", "𐑔𐑨𐑙𐑒"),        // thank, 𐑧 for 𐑨
         ("𐑚𐑤𐑰𐑟", "𐑐𐑤𐑰𐑟"),        // please, 𐑚 for 𐑐
         ("𐑩𐑐𐑬𐑑", "𐑩𐑚𐑬𐑑"),        // about, 𐑐 for 𐑚

@@ -24,13 +24,16 @@ TOOLS_DIR = SCRIPT_DIR  # tools/ directory
 VARIANTS = {
     'shavian-gb': {
         'name': 'British (RRP)',
-        'var': 'RRP',
+        'accent': 'RRP',
     },
     'shavian-us': {
         'name': 'American (GenAm)',
-        'var': 'GenAm',
+        'accent': 'GenAm',
     },
 }
+
+BASE_ACCENT = 'RRP'
+VARIANT_TIEBREAK = 1
 
 NAMER_DOT = '\u00B7'      # Middle dot ·
 ACROPHONY_DOT = '\u2E30'  # Acrophony dot ⸰ — already prefixes acronym proper nouns
@@ -53,17 +56,19 @@ def shavian_surface_of(entry):
     return shaw
 
 
-def extract_variant_words(readlex, variant_code):
+def extract_variant_words(readlex, accent):
     """
-    Extract words for a specific variant.
-    Falls back to RRP if the variant doesn't exist for a word.
+    Extract the words spelt in `accent`, falling back, word by word, to the
+    base accent where `accent` spells none. A variant spelling (`RRPVar`,
+    `GenAmVar`) is spelt in its accent like any other.
 
     Proper nouns (NP) get namer dots added directly to their spelling.
 
     Returns: dict mapping each word (with namer dots for proper nouns) to
     (frequency, {pos_column.Reading: frequency})
     """
-    frequency_by_reading_by_word = {}
+    count_by_latin_by_reading_by_word = {}
+    unflagged_words = set()
 
     # Derived before the flattening below, which drops the lemma links the
     # suppression signal lives in.
@@ -73,42 +78,55 @@ def extract_variant_words(readlex, variant_code):
     )
 
     for entries in readlex.values():
-        # Process ALL entries for this key, not just one
-        # This ensures we include all word forms (test, tests, tested, etc.)
+        spells_own_accent = any(
+            inflection_rules.accent(entry) == accent for entry in entries
+        )
+        selected_accent = accent if spells_own_accent else BASE_ACCENT
         for entry in entries:
-            var = entry.get('var', '')
-
-            # Skip if not the variant we want and not RRP fallback
-            if var != variant_code and var != 'RRP':
+            if inflection_rules.accent(entry) != selected_accent:
                 continue
-
-            # For non-RRP variants, skip RRP entries (we want the specific variant)
-            if variant_code != 'RRP' and var == 'RRP':
-                # Only use RRP as fallback if no variant_code entries exist
-                has_variant = any(e.get('var') == variant_code for e in entries)
-                if has_variant:
-                    continue
 
             shaw = shavian_surface_of(entry)
             if shaw is None:
                 continue
-            freq = entry.get('freq', 0)
+            if not inflection_rules.is_variant(entry):
+                unflagged_words.add(shaw)
 
-            # Summed, not maxed: a Shavian spelling gathers distinct Latin
-            # words (`hair`, `hare`), each counted separately, even under one
-            # reading. The spelling licenses the grafts of every reading.
+            # A Shavian spelling gathers distinct Latin words (`hair`, `hare`),
+            # each counted once even under one reading; readlex repeats a
+            # variant record under its canonical's key and under its own. The
+            # spelling licenses the grafts of every reading.
             reading = inflection_rules.reading_for(entry, suppressed_slots)
-            frequency_by_reading = frequency_by_reading_by_word.setdefault(
+            count_by_latin = count_by_latin_by_reading_by_word.setdefault(
                 shaw, {}
-            )
-            frequency_by_reading[reading] = (
-                frequency_by_reading.get(reading, 0) + freq
+            ).setdefault(reading, {})
+            latin = (entry['Latn'].lower(), entry['pos'])
+            count_by_latin[latin] = max(
+                count_by_latin.get(latin, 0), entry.get('freq', 0)
             )
 
-    return {
-        shaw: (sum(frequency_by_reading.values()), frequency_by_reading)
-        for shaw, frequency_by_reading in frequency_by_reading_by_word.items()
-    }
+    words = {}
+    for shaw, count_by_latin_by_reading in (
+        count_by_latin_by_reading_by_word.items()
+    ):
+        frequency_by_reading = {
+            reading: sum(count_by_latin.values())
+            for reading, count_by_latin in count_by_latin_by_reading.items()
+        }
+        words[shaw] = (
+            word_frequency(frequency_by_reading, shaw in unflagged_words),
+            frequency_by_reading,
+        )
+    return words
+
+
+def word_frequency(frequency_by_reading, is_unflagged):
+    """A variant record carries its canonical's count, so a word spelt only by
+    variants ranks one below it: the unflagged spelling wins the tie."""
+    frequency = sum(frequency_by_reading.values())
+    if is_unflagged:
+        return frequency
+    return max(0, frequency - VARIANT_TIEBREAK)
 
 def write_word_frequencies(output_path, sorted_words):
     """Write `(word, (frequency, {Reading: frequency}))` pairs in order.
@@ -145,7 +163,7 @@ def main():
         print(f"Generating {variant_info['name']} dictionary ({variant_id})")
         print(f"{'='*60}")
 
-        word_entries = extract_variant_words(readlex, variant_info['var'])
+        word_entries = extract_variant_words(readlex, variant_info['accent'])
 
         # Sort by frequency (descending), then alphabetically
         sorted_words = sorted(

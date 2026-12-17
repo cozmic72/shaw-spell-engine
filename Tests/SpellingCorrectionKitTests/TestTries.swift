@@ -17,7 +17,7 @@ enum TestTrie {
     /// joint probability normalised by the whole dictionary's mass, so a
     /// vocabulary pitting compounds against words must carry that mass.
     static let shippedLatinCorpusTotal = 649_131_684
-    static let shippedShavianGBCorpusTotal = 721_116_873
+    static let shippedShavianGBCorpusTotal = 729_730_852
 
     /// Spells the word that carries the rest of `corpusTotal`: a control
     /// character no keyboard types and no rule produces, so no walk reaches it.

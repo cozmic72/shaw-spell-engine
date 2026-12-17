@@ -71,6 +71,14 @@ _MATCHED_FORM_BY_SCRIPT = {"Latn": str.lower, "Shaw": lambda stem: stem}
 _CONDITION_ATOM = re.compile(r"\[(\^?)([^\]]*)\]|(.)")
 
 
+def accent(record):
+    return record["var"].removesuffix(VARIANT_SUFFIX)
+
+
+def is_variant(record):
+    return record["var"].endswith(VARIANT_SUFFIX)
+
+
 def _condition_error(condition, alphabet):
     """Why `condition` is outside the editor's condition language, or None."""
     for atom in _CONDITION_ATOM.finditer(condition):
@@ -265,9 +273,8 @@ def _family_key(record):
     lemma (itself where it states none), the part of speech it produces, and
     its accent — the var less its variant suffix."""
     lemma = record.get("lemma") or record
-    accent = record["var"].removesuffix(VARIANT_SUFFIX)
     return (f"{lemma['Latn'].lower()}_{lemma['pos']}_{lemma['Shaw']}"
-            f">{record['pos']}_{accent}")
+            f">{record['pos']}_{accent(record)}")
 
 
 def _family_count(members):
@@ -354,8 +361,7 @@ def _is_dialect_variant(records, lemma):
     """Whether `lemma`'s own readings are all dialect variants (`RRPVar`,
     `GenAmVar`)."""
     own = [record for record in records if _spells_lemma(record, lemma)]
-    return bool(own) and all(record["var"].endswith(VARIANT_SUFFIX)
-                             for record in own)
+    return bool(own) and all(is_variant(record) for record in own)
 
 
 def suppressed_slots_by_lemma(readlex, rules, spelling_of):
