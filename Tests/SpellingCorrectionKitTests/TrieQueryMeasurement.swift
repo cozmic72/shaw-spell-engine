@@ -3,12 +3,16 @@
 //  SpellingCorrectionKitTests
 //
 //  What a keystroke costs on the shipped tries: completions and a correction
-//  lookup for every prefix of a few thousand words as typed, a slip in each.
+//  lookup for every prefix of a few thousand words as typed, a slip in each;
+//  and what checking a whole word costs, against the lookup it answers for.
 //  Not a specification: it prints a report and asserts nothing. Runs only when
 //  asked for, in release:
 //
 //      TRIE_QUERY_MEASUREMENT=1 swift test -c release -Xswiftc -enable-testing \
-//          --filter TrieQueryMeasurement
+//          -Xswiftc -DDEBUG --filter TrieQueryMeasurement
+//
+//  `-DDEBUG` because other suites in the target call test hooks compiled only
+//  under DEBUG.
 //
 //  With TRIE_QUERY_TRANSCRIPT=<path> it also writes every answer, so two
 //  builds can be diffed for identical behaviour.
@@ -91,6 +95,35 @@ struct TrieQueryMeasurement {
                 .write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(script.resourceName)-capitalised.txt"),
                        atomically: true, encoding: .utf8)
         }
+    }
+
+    /// What accepting or rejecting a whole word costs: the check against the
+    /// lookup it answers for, on the same words as typed and as stored.
+    @Test(.enabled(if: isRequested), .serialized, arguments: scripts)
+    func measureValidityChecks(on script: Script) throws {
+        let trie = try TestTrie.shipped(script.resourceName)
+        let typed = Self.typedWords(from: trie)
+        var stored: [String] = []
+        trie.forEachWord { word, _ in stored.append(word) }
+        let words = typed + Swift.stride(from: 0, to: stored.count, by: max(1, stored.count / max(1, typed.count)))
+            .map { stored[$0] }
+        let clock = ContinuousClock()
+        let checkTime = clock.measure {
+            for word in words { _ = trie.isValidWord(word) }
+        }
+        let lookupTime = clock.measure {
+            for word in words {
+                _ = trie.lookUp(word,
+                                rules: script.rules,
+                                lengthPenaltyExponent: script.lengthPenaltyExponent,
+                                adjacencyNeighbors: script.adjacencyNeighbors,
+                                reachableLigatures: script.reachableLigatures).isValidWord
+            }
+        }
+        print("TRIEQUERY \(script.resourceName): " + String(format: "%d words, half slipped; isValidWord %.1f µs/word, lookUp %.1f µs/word",
+                     words.count,
+                     Self.microseconds(checkTime) / Double(words.count),
+                     Self.microseconds(lookupTime) / Double(words.count)))
     }
 
     /// Every answer again with each prefix's first letter capitalised, so the

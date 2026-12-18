@@ -53,7 +53,7 @@ public enum TrieSelection: Equatable {
         case "shavian-us": self = .shavian(.us)
         case "latin-gb": self = .latin(.gb)
         case "latin-us": self = .latin(.us)
-        default: throw AutocompleteError.dictionaryNotFound
+        default: throw AutocompleteError.dictionaryNotFound(name: resourceName)
         }
     }
 }

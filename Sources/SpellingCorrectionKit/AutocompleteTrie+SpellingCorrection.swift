@@ -608,25 +608,13 @@ extension AutocompleteTrie {
         let rendered = { (word: String) in
             apostropheStyle.map { Self.renderingApostrophes(of: word, as: $0) } ?? word
         }
-        let exactMatches = { (key: String) -> [ExactMatch] in
-            let stored = self.exactMatchEntries(for: key)
-            let userOnly = Set(userWords.filter { $0.isSpelled(by: key) }.map(\.spelling))
-                .subtracting(stored.map(\.word))
-                .sorted()
-                .map { StoredWord(word: $0, frequency: Self.userWordFrequency) }
-            return (stored + userOnly).map { entry in
-                ExactMatch(word: rendered(entry.word),
-                           frequency: entry.frequency,
-                           isUserWord: userWords.contains { $0.spelling == entry.word })
-            }
-        }
-
-        let typedMatches = exactMatches(foldedTypedWord)
+        let typedMatches = exactMatches(for: foldedTypedWord, userWords: userWords, rendering: rendered)
         let composed = typedMatches.isEmpty ? composedEntries(for: foldedTypedWord) : []
         let composedStem = composed.map(\.endingLength).min().map { endingLength in
             ComposedStem(
                 endingLength: endingLength,
-                exactMatches: exactMatches(String(foldedTypedWord.dropLast(endingLength))),
+                exactMatches: exactMatches(for: String(foldedTypedWord.dropLast(endingLength)),
+                                           userWords: userWords, rendering: rendered),
                 composedWords: composed.filter { $0.endingLength == endingLength }.map { rendered($0.surface) }
             )
         }
@@ -637,6 +625,69 @@ extension AutocompleteTrie {
             exactMatches: typedMatches,
             composedStem: composedStem
         )
+    }
+
+    /// Whether `typedWord` is a correct spelling: the verdict
+    /// `lookUp(typedWord, …).isValidWord` gives with the same `userWords`,
+    /// whatever keyboard and ligatures that call is given and whatever rules,
+    /// so long as none weighs less than nothing. Skips the search for
+    /// corrections, so it costs a small fraction of a lookup.
+    public func isValidWord(_ typedWord: String, userWords: [UserWord] = []) -> Bool {
+        let foldedTypedWord = Self.foldingApostrophes(typedWord)
+        return reachesWithoutASlip(foldedTypedWord)
+            || exactMatches(for: foldedTypedWord, userWords: userWords, rendering: { $0 })
+                .contains(where: \.isUserWord)
+    }
+
+    /// `rankedCorrections`' validity verdict from a walk that takes no edit.
+    ///
+    /// Only an edit corrects a slip, so a budget of none drops exactly the
+    /// derivations that verdict ignores. Of what is left, only the word
+    /// landings can spell the typed word: a baked completion lies below its
+    /// landing and so spells more, and a half-ligature landing spells the
+    /// ligature in place of the typed final letter.
+    private func reachesWithoutASlip(_ foldedTypedWord: String) -> Bool {
+        guard isBuilt, !foldedTypedWord.isEmpty else { return false }
+        let wordLandings = landings(
+            consuming: TypedCharacters(Array(foldedTypedWord), caseSwapped: caseSwapped),
+            editBudget: 0,
+            matcher: Self.noRules,
+            adjacencyNeighbors: [:],
+            reachableLigatures: [:]
+        ).filter { landing, _ in nodes[Int(landing.nodeIndex)].isWord }
+        return Self.someSlipFreeCandidate(in: wordLandings, spells: foldedTypedWord)
+    }
+
+    private static let noRules = SpellingRuleMatcher(rules: [])
+
+    /// Whether `candidates` reach `typedWord` itself by a derivation that
+    /// corrected no slip, which is the evidence that it is a word. Rule
+    /// compositions can round-trip (collapsing 𐑩𐑩 → 𐑩 then expanding final
+    /// 𐑯 → 𐑩𐑯 reproduces the input), and a repair that happens to spell the
+    /// input back says nothing about whether the input is a word.
+    private static func someSlipFreeCandidate(in candidates: [Landing: EditCost], spells typedWord: String) -> Bool {
+        candidates.contains { candidate, cost in
+            candidate.finalPartIsLongEnough && candidate.word == typedWord && !cost.correctedASlip
+        }
+    }
+
+    /// The dictionary's spellings of `key`, then the user's own words it
+    /// spells, each passed through `rendered`.
+    private func exactMatches(
+        for key: String,
+        userWords: [UserWord],
+        rendering rendered: (String) -> String
+    ) -> [ExactMatch] {
+        let stored = exactMatchEntries(for: key)
+        let userOnly = Set(userWords.filter { $0.isSpelled(by: key) }.map(\.spelling))
+            .subtracting(stored.map(\.word))
+            .sorted()
+            .map { StoredWord(word: $0, frequency: Self.userWordFrequency) }
+        return (stored + userOnly).map { entry in
+            ExactMatch(word: rendered(entry.word),
+                       frequency: entry.frequency,
+                       isUserWord: userWords.contains { $0.spelling == entry.word })
+        }
     }
 
     /// Every word the walk reaches for `typedWord`, best first by
@@ -700,11 +751,9 @@ extension AutocompleteTrie {
         userWords: [UserWord] = [],
         reach: WalkReach = .alternatives
     ) -> (ranked: [SpellingCorrection], isValidWord: Bool, beginnings: [String], editFreePrefixes: [String]) {
-        guard isBuilt else {
-            print("⚠️ Trie not built yet")
+        guard isBuilt, !typedWord.isEmpty else {
             return (ranked: [], isValidWord: false, beginnings: [], editFreePrefixes: [])
         }
-        guard !typedWord.isEmpty else { return (ranked: [], isValidWord: false, beginnings: [], editFreePrefixes: []) }
 
         // Fold apostrophe variants for MATCHING. The dictionaries spell
         // contractions with U+0027 while text from elsewhere usually carries
@@ -731,58 +780,26 @@ extension AutocompleteTrie {
         // whole-word edit, no deletion down to the root).
         let editBudget = Self.editBudget(forWordLength: typedChars.count)
 
-        // Split the rule set once per call: literal rules go into a keyword-trie
-        // matcher (one descent per walk position yields exactly the rules whose
-        // source matches there — O(match depth) instead of a scan over every
-        // rule), and structural rules keep their own handling in the walk.
-        // Built from the CALLER's rules, not a cached default, so injected rule
+        // The rules go into a keyword-trie matcher once per call: one descent
+        // per walk position yields exactly the rules whose source matches
+        // there, O(match depth) instead of a scan over every rule. Built from the CALLER's rules, not a cached default, so injected rule
         // sets (tests pass custom `rules:`) are honored; the build cost is one
         // pass over the rule sources, negligible next to the walk itself.
         let matcher = SpellingRuleMatcher(rules: rules)
 
-        // Landing node index → best edit cost over all paths that fully
-        // consume the typed word and land there. "Best" is the LOWEST
-        // ACCUMULATED WEIGHT (see `EditCost.isBetter(than:)`), not the fewest
-        // edits — with per-rule weights, a two-edit path of cheap rules can
-        // outscore a one-edit path of an expensive rule, and the min-merge
-        // must keep the derivation the score will favor. Landings are any
-        // valid trie node — words AND incomplete prefixes.
-        var landings: [Landing: EditCost] = [:]
-        // Start the walk from the root AND — for free, at position 0 only — from
-        // the dot-prefix-skip nodes, so a DOTLESS typed word can correct into an
-        // entry stored WITH its leading marker (`·` for a proper noun, `⸰⁠` for
-        // an acronym). The dot skip is not an error the user made (they merely
-        // omitted the marker), so it adds neither edit count nor weight: it
-        // composes with the full edit budget from the first real character on.
-        // Additive to the root start — marked input, plain words, and Latin (no
-        // marker root child) are unaffected — and downstream dedup by
-        // landing/word node collapses any overlap between the descents.
-        let typedCharacters = TypedCharacters(typedChars, caseSwapped: caseSwapped)
-        for seed in descentStarts() {
-            walkCorrections(
-                typedChars: typedCharacters,
-                position: 0,
-                landing: Landing(nodeIndex: seed.index, spelling: seed.spelled),
-                cost: .free,
-                editBudget: editBudget,
-                matcher: matcher,
-                adjacencyNeighbors: adjacencyNeighbors,
-                reachableLigatures: reachableLigatures,
-                landings: &landings
-            )
-        }
+        let landings = landings(
+            consuming: TypedCharacters(typedChars, caseSwapped: caseSwapped),
+            editBudget: editBudget,
+            matcher: matcher,
+            adjacencyNeighbors: adjacencyNeighbors,
+            reachableLigatures: reachableLigatures
+        )
 
         var candidates = wordCandidates(reachedFrom: landings, reach: reach)
         // The typed word is never a correction of itself — but reaching it is
         // the evidence that it is a WORD, so it is reported rather than simply
-        // dropped. Only a slip-free derivation counts: rule compositions can
-        // round-trip (collapsing 𐑩𐑩 → 𐑩 then expanding final 𐑯 → 𐑩𐑯 reproduces
-        // the input), and a repair that happens to spell the input back says
-        // nothing about whether the input is a word. A listing lists it like
-        // any other.
-        let typedWordIsValid = candidates.contains { candidate, cost in
-            candidate.finalPartIsLongEnough && candidate.word == typedWord && !cost.correctedASlip
-        }
+        // dropped. A listing lists it like any other.
+        let typedWordIsValid = Self.someSlipFreeCandidate(in: candidates, spells: typedWord)
         if reach == .alternatives {
             candidates = candidates.filter { candidate, _ in candidate.word != typedWord }
         }
@@ -843,6 +860,44 @@ extension AutocompleteTrie {
             beginnings: beginnings,
             editFreePrefixes: editFreePrefixes
         )
+    }
+
+    /// Every landing that consumes the whole typed word, keyed to its best
+    /// derivation.
+    ///
+    /// The walk starts from the root AND — for free — from the dot-prefix-skip
+    /// nodes, so a DOTLESS typed word can correct into an entry stored WITH its
+    /// leading marker (`·` for a proper noun, `⸰⁠` for an acronym). The skip is
+    /// no slip of the user's, so it adds neither edit count nor weight and
+    /// leaves the full edit budget to the first real character on.
+    ///
+    /// Landings are any valid trie node, words AND incomplete prefixes.
+    /// "Best" is the LOWEST ACCUMULATED WEIGHT (see `EditCost.isBetter(than:)`),
+    /// not the fewest edits: with per-rule weights a two-edit path of cheap
+    /// rules can outscore a one-edit path of an expensive rule, and the
+    /// min-merge must keep the derivation the score will favour.
+    private func landings(
+        consuming typedCharacters: TypedCharacters,
+        editBudget: Int,
+        matcher: SpellingRuleMatcher,
+        adjacencyNeighbors: [Character: Set<Character>],
+        reachableLigatures: [Character: Set<Character>]
+    ) -> [Landing: EditCost] {
+        var landings: [Landing: EditCost] = [:]
+        for seed in descentStarts() {
+            walkCorrections(
+                typedChars: typedCharacters,
+                position: 0,
+                landing: Landing(nodeIndex: seed.index, spelling: seed.spelled),
+                cost: .free,
+                editBudget: editBudget,
+                matcher: matcher,
+                adjacencyNeighbors: adjacencyNeighbors,
+                reachableLigatures: reachableLigatures,
+                landings: &landings
+            )
+        }
+        return landings
     }
 
     /// False on a path that only another dialect's words take, whose nodes stay

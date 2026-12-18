@@ -30,6 +30,18 @@ struct TrieAlphabetTests {
         }
     }
 
+    /// The library does not print, so the error is the only place the
+    /// reason can reach whoever has to regenerate the file, and hosts log
+    /// `localizedDescription`.
+    @Test func theRefusalNamesTheCharacterWithNoCode() {
+        #expect {
+            try load(rootWithOneChildSpelling: "\u{E000}")
+        } throws: { error in
+            guard case AutocompleteError.malformedTrie = error else { return false }
+            return error.localizedDescription.contains("U+E000")
+        }
+    }
+
     /// A two-node .bin in the layout `tools/build_trie.py` writes: no roots
     /// in the root table, the root with one arrival that completes no word,
     /// and no baked completions.

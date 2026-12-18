@@ -335,10 +335,6 @@ public final class AutocompleteTrie {
     ///   - script: Script resource identifier — "shavian" or "latin".
     ///   - dialect: The dialect to prune to.
     public func build(from script: String, dialect: Dialect) throws {
-        let startTime = Date()
-
-        print("⏱️ Loading pre-built Trie for \(script) (dialect \(dialect))... [Trie instance: \(Unmanaged.passUnretained(self).toOpaque())]")
-
         // Mapped, the file's pages stay clean, so they are not counted against
         // the extension's memory limit the way a heap copy would be.
         let trieURL = try findResource(name: "\(script)-trie", extension: "bin")
@@ -349,10 +345,6 @@ public final class AutocompleteTrie {
         }
 
         finishBuilding()
-
-        let totalTime = Date().timeIntervalSince(startTime)
-        print("✅ Loaded \(nodes.count) nodes in \(String(format: "%.2f", totalTime))s")
-        print("✅ Pre-built Trie ready! (pruned to \(dialect), words reconstructed lazily from paths)")
     }
 
     /// Parse the .bin, collapsing each node's dialect-tagged data onto its
@@ -376,8 +368,7 @@ public final class AutocompleteTrie {
     /// settled after the read.
     private func read(_ reader: inout TrieFileReader, prunedTo dialect: Dialect, script: String) throws {
         guard try reader.read(UInt32.self) == Self.trieFormatMagic else {
-            print("❌ \(script)-trie.bin is not a trie file — regenerate with `make tries`")
-            throw AutocompleteError.dictionaryNotFound
+            throw AutocompleteError.malformedTrie(reason: "\(script)-trie.bin is not a trie file — regenerate with `make tries`")
         }
         let nodeCount = try reader.read(UInt32.self)
         graftRootIndices = try Self.readGraftRoots(&reader, script: script)
@@ -391,24 +382,21 @@ public final class AutocompleteTrie {
         for nodeIndex in 0..<nodeCount {
             let code = try reader.readCharacterCode()
             guard (code == TrieAlphabet.noCharacter) == (nodeIndex == rootIndex) else {
-                print("❌ Trie .bin node \(nodeIndex) spells \(code == TrieAlphabet.noCharacter ? "nothing" : "an edge"), but only the root spells nothing")
-                throw AutocompleteError.dictionaryNotFound
+                throw AutocompleteError.malformedTrie(reason: "Trie .bin node \(nodeIndex) spells \(code == TrieAlphabet.noCharacter ? "nothing" : "an edge"), but only the root spells nothing")
             }
             nodes[Int(nodeIndex)].code = code
             nodes[Int(nodeIndex)].parent = try reader.read(UInt32.self)
 
             let childCount = try reader.read(UInt32.self)
             guard let storedChildCount = UInt16(exactly: childCount) else {
-                print("❌ Trie .bin node \(nodeIndex) has \(childCount) children, more than a node can hold")
-                throw AutocompleteError.dictionaryNotFound
+                throw AutocompleteError.malformedTrie(reason: "Trie .bin node \(nodeIndex) has \(childCount) children, more than a node can hold")
             }
             nodes[Int(nodeIndex)].childStart = UInt32(childPool.count)
             nodes[Int(nodeIndex)].childCount = storedChildCount
             for _ in 0..<childCount {
                 let arrival = try Self.readArrival(&reader, prunedTo: dialect)
                 guard arrival.child < nodeCount else {
-                    print("❌ Trie .bin node \(nodeIndex) has a child \(arrival.child) beyond its \(nodeCount) nodes")
-                    throw AutocompleteError.dictionaryNotFound
+                    throw AutocompleteError.malformedTrie(reason: "Trie .bin node \(nodeIndex) has a child \(arrival.child) beyond its \(nodeCount) nodes")
                 }
                 childPool.append(arrival.child)
 
@@ -416,8 +404,7 @@ public final class AutocompleteTrie {
                     // The producer prices every mount in some dialect, so one with no
                     // entry at all was written by a builder that predates mount prices.
                     guard arrival.hasEntries else {
-                        print("❌ Trie .bin mounts node \(arrival.child) from \(nodeIndex) with no price — regenerate with `make tries`")
-                        throw AutocompleteError.dictionaryNotFound
+                        throw AutocompleteError.malformedTrie(reason: "Trie .bin mounts node \(arrival.child) from \(nodeIndex) with no price — regenerate with `make tries`")
                     }
                     // A mount's entries hold a signed log price in the frequency slot.
                     if let stored = arrival.residentEntry {
@@ -442,8 +429,7 @@ public final class AutocompleteTrie {
         }
 
         guard reader.isAtEnd else {
-            print("❌ Trie .bin format mismatch: consumed \(reader.offset) of \(reader.bytes.count) bytes after \(nodeCount) nodes")
-            throw AutocompleteError.dictionaryNotFound
+            throw AutocompleteError.malformedTrie(reason: "Trie .bin format mismatch: consumed \(reader.offset) of \(reader.bytes.count) bytes after \(nodeCount) nodes")
         }
         // Grown by doubling as they were read, the pools can hold nearly their
         // own size again in spare capacity; a copy holds only what was read.
@@ -460,8 +446,7 @@ public final class AutocompleteTrie {
         // every dialect it calls a word, so a missing one is a corrupt artifact
         // rather than a case to skip past.
         if let unpriced = wordsWithoutResidentFrequency.first(where: { !mountedSuffixNodes.contains($0) }) {
-            print("❌ Trie .bin marks a \(dialect) word with no \(dialect) frequency at node \(unpriced)")
-            throw AutocompleteError.dictionaryNotFound
+            throw AutocompleteError.malformedTrie(reason: "Trie .bin marks a \(dialect) word with no \(dialect) frequency at node \(unpriced)")
         }
     }
 
@@ -479,8 +464,7 @@ public final class AutocompleteTrie {
             let nodeIndex = entry.loadUnaligned(as: UInt32.self)
             let kind = entry[MemoryLayout<UInt32>.size]
             guard let rootKind = RootKind(rawValue: kind) else {
-                print("❌ \(script)-trie.bin root \(nodeIndex) has unknown kind \(kind) — regenerate with `make tries`")
-                throw AutocompleteError.dictionaryNotFound
+                throw AutocompleteError.malformedTrie(reason: "\(script)-trie.bin root \(nodeIndex) has unknown kind \(kind) — regenerate with `make tries`")
             }
             if rootKind == .graft { graftRoots.insert(nodeIndex) }
         }
@@ -514,8 +498,7 @@ public final class AutocompleteTrie {
             try reader.skip(3)
             let entry = try reader.read(UInt32.self)
             guard let tag = Dialect(rawValue: tagByte) else {
-                print("❌ Trie .bin references unknown dialect tag \(tagByte)")
-                throw AutocompleteError.dictionaryNotFound
+                throw AutocompleteError.malformedTrie(reason: "Trie .bin references unknown dialect tag \(tagByte)")
             }
             if tag == dialect { dialectEntry = dialectEntry ?? entry }
             if tag == .universal { universalEntry = universalEntry ?? entry }
@@ -541,8 +524,7 @@ public final class AutocompleteTrie {
             pool.append(indices.loadUnaligned(fromByteOffset: MemoryLayout<UInt32>.size * position, as: UInt32.self))
         }
         guard let kept = UInt8(exactly: pool.count - poolCount) else {
-            print("❌ Trie .bin bakes \(pool.count - poolCount) completions on one node, more than a node can hold")
-            throw AutocompleteError.dictionaryNotFound
+            throw AutocompleteError.malformedTrie(reason: "Trie .bin bakes \(pool.count - poolCount) completions on one node, more than a node can hold")
         }
         return kept
     }
@@ -729,8 +711,7 @@ public final class AutocompleteTrie {
     /// Find a resource file in the bundle
     private func findResource(name: String, extension ext: String) throws -> URL {
         guard let url = resources.url(forResource: name, withExtension: ext) else {
-            print("❌ Could not find \(name).\(ext) via \(type(of: resources))")
-            throw AutocompleteError.dictionaryNotFound
+            throw AutocompleteError.dictionaryNotFound(name: "\(name).\(ext)")
         }
         return url
     }
@@ -756,10 +737,7 @@ public final class AutocompleteTrie {
         // For empty prefix, return most common words (root node suggestions)
         // Empty prefix is not a valid word
         if prefix.isEmpty {
-            guard isBuilt else {
-                print("⚠️ Trie not built yet")
-                return (suggestions: [], isValidWord: false)
-            }
+            guard isBuilt else { return (suggestions: [], isValidWord: false) }
             let rootSuggestions = bakedCompletions(of: rootIndex).map { reconstructWord(from: $0) }
             return (suggestions: rootSuggestions, isValidWord: false)
         }
@@ -794,10 +772,7 @@ public final class AutocompleteTrie {
     /// prefix is handled by the caller (root branch) and is not a valid input
     /// here.
     private func collectSuggestionCandidates(for prefix: String) -> (candidates: [SuggestionCandidate], isValidWord: Bool) {
-        guard isBuilt else {
-            print("⚠️ Trie not built yet")
-            return (candidates: [], isValidWord: false)
-        }
+        guard isBuilt else { return (candidates: [], isValidWord: false) }
 
         let reached = nodesReached(byDescending: prefix)
         guard !reached.isEmpty else {
@@ -1020,8 +995,23 @@ public final class AutocompleteTrie {
     }
 }
 
-public enum AutocompleteError: Error {
-    case dictionaryNotFound
+/// Why a trie could not be built. `localizedDescription` says what was
+/// missing or wrong.
+public enum AutocompleteError: LocalizedError {
+    /// The host's `ResourceLoading` has no file called `name`, or `name` is a
+    /// resource name that names no trie.
+    case dictionaryNotFound(name: String)
+    /// The file is not a trie this reader can load: corrupt, or written by a
+    /// `tools/build_trie.py` of another layout. `reason` says what was wrong
+    /// and where.
+    case malformedTrie(reason: String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .dictionaryNotFound(let name): return "No dictionary resource \(name)"
+        case .malformedTrie(let reason): return reason
+        }
+    }
 }
 
 // MARK: - Test Support
@@ -1103,10 +1093,7 @@ extension AutocompleteTrie {
     /// it is not truncated further by the trie, but is exposed here as the
     /// cache's k=0 record so the replay can merge context injections against it.
     func preTruncationRootSuggestions() -> [PreTruncationSuggestion] {
-        guard isBuilt else {
-            print("⚠️ Trie not built yet")
-            return []
-        }
+        guard isBuilt else { return [] }
         return bakedCompletions(of: rootIndex).map { index in
             PreTruncationSuggestion(
                 word: reconstructWord(from: index),
@@ -1127,8 +1114,7 @@ private struct TrieFileReader {
 
     mutating func take(_ count: Int) throws -> UnsafeRawBufferPointer {
         guard count <= bytes.count - offset else {
-            print("❌ Trie .bin truncated/format mismatch: need \(count) bytes at offset \(offset), have \(bytes.count)")
-            throw AutocompleteError.dictionaryNotFound
+            throw AutocompleteError.malformedTrie(reason: "Trie .bin truncated/format mismatch: need \(count) bytes at offset \(offset), have \(bytes.count)")
         }
         defer { offset += count }
         return UnsafeRawBufferPointer(rebasing: bytes[offset..<(offset + count)])
@@ -1156,12 +1142,10 @@ private struct TrieFileReader {
         guard length > 0 else { return TrieAlphabet.noCharacter }
         guard let decoded = String(bytes: utf8, encoding: .utf8), let scalar = decoded.unicodeScalars.first,
               decoded.unicodeScalars.count == 1 else {
-            print("❌ Trie .bin holds a node spelling other than one UTF-8 code point before offset \(offset)")
-            throw AutocompleteError.dictionaryNotFound
+            throw AutocompleteError.malformedTrie(reason: "Trie .bin holds a node spelling other than one UTF-8 code point before offset \(offset)")
         }
         guard let code = TrieAlphabet.code(of: scalar) else {
-            print("❌ Trie .bin spells \(TrieAlphabet.scalarNames(of: decoded)) before offset \(offset), which TrieAlphabet has no code for")
-            throw AutocompleteError.dictionaryNotFound
+            throw AutocompleteError.malformedTrie(reason: "Trie .bin spells \(TrieAlphabet.scalarNames(of: decoded)) before offset \(offset), which TrieAlphabet has no code for")
         }
         return code
     }

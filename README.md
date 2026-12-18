@@ -12,9 +12,15 @@ nothing keeps the two in step.
 **`Sources/SpellingCorrectionKit`** is the library. It depends on nothing but
 Foundation, so that it builds wherever Swift does. `AutocompleteTrie` holds one
 script's dictionary for one dialect, British or American, and `lookUp` answers
-whether a word is valid and which corrections are nearest. Corrections follow
-weighted rules: likely misspellings for each script and, in Latin, neighbouring
-keys.
+whether a word is valid and which corrections are nearest. `isValidWord` gives
+the same verdict without searching for corrections, for a caller such as a
+spell checker that only accepts or rejects words. Corrections follow weighted
+rules: likely misspellings for each script and, in Latin, neighbouring keys.
+
+The library writes nothing to standard output, and nothing to standard error
+unless it traps, so a service answering on either can host it. A trie file that
+is missing or malformed throws an `AutocompleteError` saying why; one that
+cannot be read throws the Foundation error from reading it.
 
 **`tools`** builds the dictionaries. They are tries in a private binary format,
 one file per script with both dialects inside. Suffixes such as plurals and

@@ -3,14 +3,15 @@
 //  SpellingCorrectionKitTests
 //
 //  The package's reason for existing: it must build where Swift builds, not
-//  only where Apple's frameworks do.
+//  only where Apple's frameworks do, and run inside any host, including one
+//  that answers on standard output.
 //
 
 import Foundation
 import XCTest
 @testable import SpellingCorrectionKit
 
-/// Guards the Linux constraint by reading the sources.
+/// Guards those constraints by reading the sources.
 ///
 /// A compile-time check would be better, but this machine has no Linux Swift
 /// SDK installed (`swift sdk list` reports none), so cross-compilation cannot
@@ -59,6 +60,36 @@ final class PortabilityTests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// A long-lived service answering on standard output cannot host a
+    /// library that writes to it, so failures are thrown, not printed.
+    /// A call to any of these by name, not a name that merely ends in one
+    /// (`fingerprint(`).
+    private static let writesToTheConsole = try! NSRegularExpression(
+        pattern: #"(?<![A-Za-z0-9_])(print|debugPrint|dump|fputs|NSLog)\(|FileHandle\.standard"#)
+
+    func testNothingInTheModulePrints() throws {
+        for file in try sourceFiles() {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for line in text.split(separator: "\n") {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                guard !trimmed.hasPrefix("//") else { continue }
+                let range = NSRange(trimmed.startIndex..., in: trimmed)
+                XCTAssertNil(Self.writesToTheConsole.firstMatch(in: trimmed, range: range),
+                             "\(file.lastPathComponent): \(trimmed) — the module writes nothing to the console")
+            }
+        }
+    }
+
+    func testTheTripwireMatchesCallsNotNamesEndingInThem() {
+        let matches = { (line: String) in
+            Self.writesToTheConsole.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil
+        }
+        XCTAssertTrue(matches("print(x)"))
+        XCTAssertTrue(matches("NSLog(\"x\")"))
+        XCTAssertTrue(matches("Swift.print(x)"))
+        XCTAssertFalse(matches("fingerprint(x)"))
     }
 
     func testEveryImportIsFoundation() throws {
