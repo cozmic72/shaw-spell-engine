@@ -17,4 +17,12 @@ final class ShavianCharactersTests: XCTestCase {
         XCTAssertTrue(ShavianCharacters.isWordCharacter(ShavianCharacters.wordJoiner),
                       "The word joiner is the second scalar of the acrophony marker")
     }
+
+    func testASymbolInTextPresentationEndsNoWord() {
+        XCTAssertEqual(ShavianCharacters.wordStartOffset(in: "𐑞 ↔\u{FE0E}".unicodeScalars), 0)
+    }
+
+    func testALigatureVariantStaysInItsWord() {
+        XCTAssertEqual(ShavianCharacters.wordStartOffset(in: "𐑞 𐑚𐑻\u{FE00}".unicodeScalars), 3)
+    }
 }

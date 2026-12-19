@@ -25,6 +25,11 @@ public enum ShavianCharacters {
     /// `𐑻︀` is 𐑻 + U+FE00, one Character of two scalars.
     static let variationSelector1: UnicodeScalar = "\u{FE00}"
 
+    /// Variation selector 15 (U+FE0E) — asks for the text presentation of a
+    /// symbol that also has an emoji one (`↔︎`). Unicode classes it a mark, as
+    /// it does U+FE00, but it follows symbols, never letters.
+    public static let textPresentationSelector: UnicodeScalar = "\u{FE0E}"
+
     /// Soft hyphen (U+00AD) — a display-only syllable-break marker inside a word.
     /// Never part of an index key, so lookup logic strips it.
     public static let softHyphen: UnicodeScalar = "\u{00AD}"
@@ -113,7 +118,21 @@ public enum ShavianCharacters {
 
     /// Whether the scalar is a word character (alphanumeric or a Shavian word dot).
     public static func isWordCharacter(_ scalar: UnicodeScalar) -> Bool {
-        CharacterSet.alphanumerics.contains(scalar) || wordCharacters.contains(scalar)
+        isAlphanumeric(scalar) || wordCharacters.contains(scalar)
+    }
+
+    /// A letter, digit or the mark of one: `CharacterSet.alphanumerics` less the
+    /// text presentation selector.
+    public static func isAlphanumeric(_ scalar: UnicodeScalar) -> Bool {
+        scalar != textPresentationSelector && CharacterSet.alphanumerics.contains(scalar)
+    }
+
+    /// `scalars` less any text presentation selector, which changes how a
+    /// symbol is drawn, not what it is.
+    public static func ignoringTextPresentation<Scalars: Sequence>(
+        _ scalars: Scalars
+    ) -> [UnicodeScalar] where Scalars.Element == UnicodeScalar {
+        scalars.filter { $0 != textPresentationSelector }
     }
 
     /// How many trailing scalars of `beforeCaret` form the word-so-far, under
