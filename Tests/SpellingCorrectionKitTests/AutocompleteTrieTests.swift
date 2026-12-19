@@ -477,28 +477,27 @@ final class AutocompleteTrieTests: XCTestCase {
     }
 
     func testFrequencyOverrideRanksByOwnDialectFrequency() throws {
-        // 32 shared surfaces carry different GB vs US corpus frequencies; a single
-        // universal frequency would break completion-ranking parity for the ~14
-        // that diverge by >10×. Each is a sparse per-dialect frequency override
-        // applied at prune time, so a completion ranks by the ACTIVE dialect's
-        // frequency. 𐑚𐑰 "be" is the clearest divergent surface, and both dialects
-        // share the one-character prefix 𐑚 whose baked top-2 it competes in.
+        // A surface both dialects share can carry a different corpus frequency in
+        // each: a sparse per-dialect override applied at prune time, so a
+        // completion ranks by the ACTIVE dialect's frequency. 𐑚𐑰𐑯 differs because
+        // the accents do: it spells "bean" in both, and "been" under GB alone,
+        // which US says and spells 𐑚𐑦𐑯.
         //
         // Asserted as the RELATIVE standing of the same word under each dialect,
         // not as an absolute position: the corpus behind these frequencies is
-        // regenerated upstream, so which word tops 𐑚 outright is not ours to pin.
-        // What a single shared frequency could not produce is 𐑚𐑰 ranking
+        // regenerated upstream, so which word tops 𐑚𐑰 outright is not ours to pin.
+        // What a single shared frequency could not produce is 𐑚𐑰𐑯 ranking
         // strictly better under GB than under US — that is the override working.
-        let gbCompletions = try loadShavian(.gb).suggestions(for: "𐑚").suggestions
-        let usCompletions = try loadShavian(.us).suggestions(for: "𐑚").suggestions
+        let gbCompletions = try loadShavian(.gb).suggestions(for: "𐑚𐑰").suggestions
+        let usCompletions = try loadShavian(.us).suggestions(for: "𐑚𐑰").suggestions
 
-        let gbRank = gbCompletions.firstIndex(of: "𐑚𐑰")
-        let usRank = usCompletions.firstIndex(of: "𐑚𐑰")
+        let gbRank = gbCompletions.firstIndex(of: "𐑚𐑰𐑯")
+        let usRank = usCompletions.firstIndex(of: "𐑚𐑰𐑯")
 
         XCTAssertNotNil(gbRank,
-                        "Under GB, 'be' must reach the 𐑚 prefix's top-2; got \(gbCompletions)")
+                        "Under GB, 'been' must reach the 𐑚𐑰 prefix's top-2; got \(gbCompletions)")
         XCTAssertTrue(usRank == nil || usRank! > gbRank!,
-                      "'be' must rank strictly worse under US than under GB — its resident "
+                      "𐑚𐑰𐑯 must rank strictly worse under US than under GB — its resident "
                       + "frequency is each dialect's own. GB \(gbCompletions), US \(usCompletions)")
     }
 

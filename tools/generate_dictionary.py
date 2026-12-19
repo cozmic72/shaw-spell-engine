@@ -56,6 +56,30 @@ def shavian_surface_of(entry):
     return shaw
 
 
+def word_of(entry):
+    """The word one readlex entry spells: its Latin and its part of speech."""
+    return entry['Latn'].lower(), entry['pos']
+
+
+def entries_spelt_in(accent, entries):
+    """One headword's `entries` spelt in `accent`, and the base accent's for
+    each word `accent` spells none of.
+
+    readlex files every form of a lemma under one headword, and an accent's
+    entries are exceptions to the base: American `was` says nothing of `is`.
+    """
+    own_words = {
+        word_of(entry) for entry in entries
+        if inflection_rules.accent(entry) == accent
+    }
+    return [
+        entry for entry in entries
+        if inflection_rules.accent(entry) == accent
+        or (inflection_rules.accent(entry) == BASE_ACCENT
+            and word_of(entry) not in own_words)
+    ]
+
+
 def extract_variant_words(readlex, accent):
     """
     Extract the words spelt in `accent`, falling back, word by word, to the
@@ -78,14 +102,7 @@ def extract_variant_words(readlex, accent):
     )
 
     for entries in readlex.values():
-        spells_own_accent = any(
-            inflection_rules.accent(entry) == accent for entry in entries
-        )
-        selected_accent = accent if spells_own_accent else BASE_ACCENT
-        for entry in entries:
-            if inflection_rules.accent(entry) != selected_accent:
-                continue
-
+        for entry in entries_spelt_in(accent, entries):
             shaw = shavian_surface_of(entry)
             if shaw is None:
                 continue
@@ -100,7 +117,7 @@ def extract_variant_words(readlex, accent):
             count_by_latin = count_by_latin_by_reading_by_word.setdefault(
                 shaw, {}
             ).setdefault(reading, {})
-            latin = (entry['Latn'].lower(), entry['pos'])
+            latin = word_of(entry)
             count_by_latin[latin] = max(
                 count_by_latin.get(latin, 0), entry.get('freq', 0)
             )
