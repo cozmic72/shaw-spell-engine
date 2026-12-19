@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Derive wordnet-words.txt, the ordinary English words readlex lacks, from
-Open English WordNet.
+"""Derive wordnet-words.txt, the ordinary English words and the names
+readlex lacks, from Open English WordNet.
 
 A stopgap until `readlex-supplemental.json` is published. To retire it, delete
-this file, wordnet-words.txt and test_wordnet_words.py; `load_wordnet_words`,
+this file, wordnet-words.txt, test_wordnet_words.py and the submodule
+external/english-wordnet; `load_wordnet_words`,
 `words_to_add` and their use in generate_latin_dictionary.py; and the mentions
-in Makefile and README.md.
+in Makefile and README.md. Until it supplies names too, only the ordinary words
+can go.
 
 Run by hand when the list should change; the build reads only the list. Needs
-PyYAML and checkouts of https://github.com/globalwordnet/english-wordnet and
+PyYAML, the submodule external/english-wordnet, and a checkout of
 https://github.com/hermitdave/FrequencyWords:
 
-    python3 tools/derive_wordnet_words.py ~/english-wordnet ~/FrequencyWords
+    git submodule update --init external/english-wordnet
+    python3 tools/derive_wordnet_words.py ~/FrequencyWords
 """
 
 import json
@@ -25,10 +28,11 @@ from typing import NamedTuple
 import inflection_rules
 import pos_column
 from generate_latin_dictionary import (
-    READLEX_PATH, WORDNET_WORDS_PATH, latin_surface_of)
+    READLEX_PATH, SCRIPT_DIR, WORDNET_WORDS_PATH, latin_surface_of)
 from transatlantic_spelling import (
     DIALECTS, STANDARD_IN_BOTH, TransatlanticSpellings)
 
+WORDNET_PATH = SCRIPT_DIR.parent / "external" / "english-wordnet"
 SUBTITLE_COUNTS = Path("content/2018/en/en_full.txt")
 # Rarer words are mostly obscure, and displace completions of common ones.
 MINIMUM_SUBTITLE_COUNT = 5
@@ -36,6 +40,9 @@ MINIMUM_SUBTITLE_COUNT = 5
 # WordNet capitalises names, so lower case leaves them out. The shortest
 # entries are mostly abbreviations and symbols (`bbl`, `dkg`).
 _ORDINARY_WORD = re.compile(r"[a-z]{4,}")
+# Abbreviations and chemical symbols, which have no two lower-case letters
+# together, would fill the completions of `ac` and `ca`.
+_NAME = re.compile(r"(?=.*[A-Z])(?=.*[a-z]{2})[A-Za-z'-]+")
 _ROMAN_NUMERAL = re.compile(r"[ivxlcdm]+")
 
 _STEM_TAG = {"n": "NN1", "v": "VVI"}
@@ -43,6 +50,8 @@ _FORM_TAGS = {"n": {"NN2"}, "v": {"VVZ", "VVD", "VVG"}}
 # The possessive attaches to these; the plural is listed where it is in use.
 _READING_OF_NOUN = pos_column.Reading("NN1", frozenset({"NN2"}))
 _READING_OF_PLURAL = pos_column.Reading("NN2")
+# NP0 would take the possessive but not the plural (`Polynesians`).
+_READING_OF_NAME = pos_column.Reading("NN1")
 
 # Combining forms that British spells with `ae` or `oe`.
 _AMERICAN_MEDICAL = re.compile(r"^(?:hemat|hemo|gynec)|(?<!a)emia$|rrhea$")
@@ -190,12 +199,45 @@ def derive(wordnet, readlex, in_use, rules):
             for word, homes in dialects_by_word.items() if homes}
 
 
+def homes_of_name(name, names):
+    """`Americanize` is American and `Americanise` British; other names are both."""
+    other_names = names - {name}
+    if re.sub(r"iz(e|ation)$", r"is\1", name) in other_names:
+        return {"us"}
+    if re.sub(r"is(e|ation)$", r"iz\1", name) in other_names:
+        return {"gb"}
+    return set(DIALECTS)
+
+
+def derive_names(wordnet, ordinary_words, readlex, rules):
+    """{name: (its readings, its dialects)} for the capitalised WordNet entries
+    that neither readlex nor `ordinary_words` spells in any casing or dialect,
+    so that `Labor` stays foreign to British; and the plurals of those readlex
+    has, which as names it does not inflect."""
+    readlex_words, readlex_forms = spelled_by_readlex(readlex, rules)
+    known = (readlex_words | {form.lower() for form in readlex_forms if form}
+             | ordinary_words.keys())
+    names = {name for name in wordnet if _NAME.fullmatch(name)}
+    derived = {}
+    for name in names:
+        is_noun = "n" in wordnet[name].forms_by_pos
+        homes = homes_of_name(name, names)
+        if name.lower() not in known:
+            derived[name] = ({_READING_OF_NAME} if is_noun else set(), homes)
+        elif is_noun:
+            for plural in forms_of(name, "n", (), rules):
+                if plural.lower() not in known:
+                    derived[plural] = ({_READING_OF_PLURAL}, homes)
+    return derived
+
+
 def load_wordnet(checkout):
     import yaml  # Only this hand-run step needs it.
     wordnet = {}
     paths = sorted((checkout / "src" / "yaml").glob("entries-*.yaml"))
     if not paths:
-        raise FileNotFoundError(f"no src/yaml/entries-*.yaml in {checkout}")
+        raise FileNotFoundError(f"no src/yaml/entries-*.yaml in {checkout}. Run: "
+                                "git submodule update --init external/english-wordnet")
     for path in paths:
         with open(path, encoding="utf-8") as handle:
             for lemma, details_by_pos in yaml.load(handle, Loader=yaml.CSafeLoader).items():
@@ -215,19 +257,19 @@ def commit_of(checkout):
         check=True, capture_output=True, text=True).stdout.strip()
 
 
-def header(checkout, frequency_checkout):
-    numbered_licence = (checkout / "WNDB_License.txt").read_text(encoding="utf-8")
+def header(frequency_checkout):
+    numbered_licence = (WORDNET_PATH / "WNDB_License.txt").read_text(encoding="utf-8")
     princeton = re.sub(r"^ *\d+ ", "", numbered_licence, flags=re.MULTILINE)
     lines = [
         "Written by derive_wordnet_words.py. Do not edit.",
         "",
         "Words and parts of speech from Open English WordNet, commit",
-        f"{commit_of(checkout)}, selected and reformatted.",
+        f"{commit_of(WORDNET_PATH)}, selected and reformatted.",
         "https://github.com/globalwordnet/english-wordnet",
         "Copyright (c) 2019-present, The Open English WordNet Team. Licensed under",
         "Creative Commons Attribution 4.0: https://creativecommons.org/licenses/by/4.0/",
         "",
-        f"Only words counted {MINIMUM_SUBTITLE_COUNT} times or more are kept, by",
+        f"Of ordinary words, only those counted {MINIMUM_SUBTITLE_COUNT} times or more are kept, by",
         f"{SUBTITLE_COUNTS} of FrequencyWords, commit",
         f"{commit_of(frequency_checkout)}. No counts are copied.",
         "https://github.com/hermitdave/FrequencyWords (content CC BY-SA 4.0)",
@@ -243,18 +285,19 @@ def header(checkout, frequency_checkout):
 
 
 def main():
-    if len(sys.argv) != 3:
-        sys.exit("usage: derive_wordnet_words.py <english-wordnet checkout> "
-                 "<FrequencyWords checkout>")
-    checkout, frequency_checkout = map(Path, sys.argv[1:])
+    if len(sys.argv) != 2:
+        sys.exit("usage: derive_wordnet_words.py <FrequencyWords checkout>")
+    frequency_checkout = Path(sys.argv[1])
+    wordnet = load_wordnet(WORDNET_PATH)
     with open(frequency_checkout / SUBTITLE_COUNTS, encoding="utf-8") as handle:
         in_use = words_in_use(handle)
     with open(READLEX_PATH, encoding="utf-8") as handle:
         readlex = json.load(handle)
-    words = derive(load_wordnet(checkout), readlex, in_use,
-                   inflection_rules.load_suffix_rules("latin"))
+    rules = inflection_rules.load_suffix_rules("latin")
+    words = derive(wordnet, readlex, in_use, rules)
+    words |= derive_names(wordnet, words, readlex, rules)
     with open(WORDNET_WORDS_PATH, "w", encoding="utf-8") as handle:
-        handle.write(header(checkout, frequency_checkout))
+        handle.write(header(frequency_checkout))
         for word, (readings, homes) in sorted(words.items()):
             column = pos_column.format_readings(dict.fromkeys(readings, 0))
             handle.write(f"{word}\t{column}\t{','.join(sorted(homes))}\n")

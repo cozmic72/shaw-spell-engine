@@ -2,3 +2,7 @@
 	path = external/shaw-spell-data
 	url = git@github.com:cozmic72/shaw-spell-data.git
 	shallow = true
+[submodule "external/english-wordnet"]
+	path = external/english-wordnet
+	url = https://github.com/globalwordnet/english-wordnet.git
+	shallow = true

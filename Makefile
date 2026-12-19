@@ -106,7 +106,7 @@ $(FIXTURE_TRIES): $(STAMPS)/fixture-tries ;
 
 $(READLEX) $(AFFIX_RECORDS):
 	@echo "ERROR: no $@. The dictionary data submodule is not checked out. Run:" >&2
-	@echo "         git submodule update --init" >&2
+	@echo "         git submodule update --init $(DATA)" >&2
 	@false
 
 # ---------------------------------------------------------------------------

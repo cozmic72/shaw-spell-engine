@@ -17,7 +17,8 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 import build_trie
 import inflection_rules
-from derive_wordnet_words import WordNetEntry, derive, words_in_use
+from derive_wordnet_words import (
+    WordNetEntry, derive, derive_names, words_in_use)
 from generate_latin_dictionary import (
     READLEX_PATH, WORDNET_WORDS_PATH, load_wordnet_words, words_to_add)
 
@@ -162,6 +163,55 @@ def test_each_dialect_takes_only_its_own_spellings():
         check(homes == expected, f"{word} is spelled so in {sorted(expected)} (got {homes})")
 
 
+NAMES = derive_names({
+    "Americanise": entry("v", "00410568-v"),
+    "Americanize": entry("v", "00410568-v"),
+    "Ag": entry("n", "14679133-n"),
+    "Labor": entry("n", "08154495-n"),
+    "London": entry("n", "08893849-n"),
+    "NASA": entry("n", "08143272-n"),
+    "Polynesian": entry("n", "06950545-n"),
+    "Raja": entry("n", "01504091-n"),
+    "Simonise": entry("v", "01248054-v"),
+    "Simonize": entry("v", "01248054-v"),
+    "Socrates": entry("n", "11327417-n"),
+    "Stephen": entry("n", "11336562-n"),
+    "Tabora": entry("n", "09058327-n"),
+    "Weismann": entry("n", "11400154-n"),
+    "Weizmann": entry("n", "11400424-n"),
+}, DERIVED | {"raja": (set(), {"gb", "us"})}, READLEX, RULES)
+
+
+def test_names_are_taken_capitalised_whatever_their_count():
+    check({"Socrates", "Polynesian", "Tabora"} <= NAMES.keys(), "names are taken")
+
+
+def test_abbreviations_are_not_names():
+    check(NAMES.keys().isdisjoint({"Ag", "NASA"}), "Ag and NASA are left out")
+
+
+def test_a_name_spelled_in_lower_case_is_not_taken():
+    for name, speller in {"London": "readlex", "Labor": "readlex",
+                          "Raja": "the ordinary words"}.items():
+        check(name not in NAMES, f"{name} is left to {speller}")
+
+
+def test_names_take_the_possessive_and_the_regular_plural():
+    readings = {reading: {} for reading in NAMES["Polynesian"][0]}
+    built = {"Polynesian"[:kept] + ending for rule in RULES
+             for kept, ending in build_trie.grafts_by_reading("Polynesian", rule, readings)}
+    check({"Polynesian's", "Polynesians"} <= built, "Polynesian takes both")
+    check("Stephens" in NAMES and "Stephen" not in NAMES,
+          "Stephens is listed, as readlex's Stephen takes no plural")
+
+
+def test_only_ize_names_belong_to_one_dialect():
+    for name, expected in {"Simonise": {"gb"}, "Simonize": {"us"},
+                           "Tabora": {"gb", "us"}, "Weismann": {"gb", "us"},
+                           "Weizmann": {"gb", "us"}}.items():
+        check(NAMES[name][1] == expected, f"{name} is spelled so in {sorted(expected)}")
+
+
 def test_a_word_readlex_spells_is_not_added():
     added = words_to_add({"softball": (0, {}), "london": (0, {})}, ["London"])
     check(set(added) == {"softball"}, "london gives way to readlex's London")
@@ -188,6 +238,11 @@ def test_the_shipped_dictionaries_take_the_list():
                  in build_trie.load_entries(path, dialect)}
         check(words.get("softball") == 0, f"{dialect} has softball, at frequency 0")
         check(home in words and foreign not in words, f"{dialect} has {home}, not {foreign}")
+        for name in ("Socrates", "Chernobyl", "Princeton", "Templar", "Vegas"):
+            check(name in words and name.lower() not in words,
+                  f"{dialect} has {name}, capitalised only")
+        check(("Center" in words, "Harbor" in words) == (False, False),
+              f"{dialect} has no Center or Harbor as names")
 
 
 def main():

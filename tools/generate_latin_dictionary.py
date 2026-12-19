@@ -15,7 +15,7 @@ A dialect's dictionary leaves out the other dialect's spellings (`color` in
 GB, `colour` in US), as transatlantic_spelling decides them.
 
 Each dictionary also takes the words of wordnet-words.txt, a stopgap for
-ordinary words readlex lacks.
+the ordinary words and names readlex lacks.
 """
 
 import json
