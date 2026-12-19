@@ -31,6 +31,14 @@ has no version number, so an old file can be misread: change both together.
 **`external/shaw-spell-data`** is a submodule holding the source lexicon,
 `readlex.json`, and the suffix rules, `readlex-affixes.json`.
 
+**`tools/wordnet-words.txt`** lists ordinary English words that `readlex.json`
+lacks, such as "softball", leaving out those rare in film subtitles. It is a
+stopgap until a supplementary lexicon, `readlex-supplemental.json`, is
+published. The Latin dictionaries take its words at frequency 0, so they rank no
+higher than any other word. The Shavian dictionaries cannot use it, because it
+has no pronunciations. `derive_wordnet_words.py` wrote it and says how to remake
+or retire it. That script, which no build runs, also needs PyYAML.
+
 The library does not bundle the tries or look for them. The host program passes
 a `ResourceLoading` that says where they are.
 
@@ -67,3 +75,11 @@ report on the dictionary data, not the engine, and any other failure is new:
 - `ShippedDictionaryDataChecks/aConfusableLetterSwapIsCorrectedToTheIntendedWord`,
   for one of its argument pairs
 - `ShippedDictionaryDataChecks/theLettersISpellOnlyTheCapitalisedPronoun`
+
+## Licence
+
+The code is under the MIT licence in `LICENSE`. `tools/wordnet-words.txt` is
+derived from [Open English WordNet](https://github.com/globalwordnet/english-wordnet)
+and Princeton WordNet, under CC BY 4.0 and the WordNet licence; its header
+carries both notices. The Latin trie contains those words, so a program that
+ships it must credit both.

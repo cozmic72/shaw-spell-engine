@@ -89,6 +89,7 @@ $(STAMPS)/shavian-dictionaries: $(TOOLS)/generate_shavian_dictionary.py \
 	$(call run-generator,generate_shavian_dictionary.py)
 
 $(STAMPS)/latin-dictionaries: $(TOOLS)/generate_latin_dictionary.py \
+    $(TOOLS)/wordnet-words.txt \
     $(TOOLS)/transatlantic_spelling.py $(INFLECTION_MODULES) \
     $(READLEX) $(AFFIX_RECORDS)
 	$(call run-generator,generate_latin_dictionary.py)

@@ -209,7 +209,7 @@ struct ShippedDictionaryDataChecks {
         #expect(Self.latinUS.suggestions(for: word).isValidWord)
     }
 
-    @Test(arguments: [("gb", "colou"), ("us", "colore")])
+    @Test(arguments: [("gb", "colou"), ("us", "favor")])
     func onlyTheDialectWhoseSpellingItIsCompletesAPrefix(dialect: String, prefix: String) {
         let (home, foreign) = dialect == "gb" ? (Self.latin, Self.latinUS) : (Self.latinUS, Self.latin)
         let completions = home.suggestions(for: prefix).suggestions

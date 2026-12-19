@@ -13,6 +13,9 @@ Creates three files:
 
 A dialect's dictionary leaves out the other dialect's spellings (`color` in
 GB, `colour` in US), as transatlantic_spelling decides them.
+
+Each dictionary also takes the words of wordnet-words.txt, a stopgap for
+ordinary words readlex lacks.
 """
 
 import json
@@ -22,6 +25,13 @@ from pathlib import Path
 import inflection_rules
 import pos_column
 from transatlantic_spelling import DIALECTS, readlex_spellings
+
+SCRIPT_DIR = Path(__file__).parent
+# The pinned submodule, not a home-directory checkout: readlex is an input
+# this repo versions, so the build must not depend on where a particular
+# machine happens to have cloned it.
+READLEX_PATH = SCRIPT_DIR.parent / "external" / "shaw-spell-data" / "readlex.json"
+WORDNET_WORDS_PATH = SCRIPT_DIR / "wordnet-words.txt"
 
 def latin_surface_of(entry) -> str:
     """The canonically cased Latin surface for one readlex entry, or None for an
@@ -127,9 +137,32 @@ def spelled_in(dialect: str, spellings, readings: dict):
     return is_spelled
 
 
+def load_wordnet_words(path: Path) -> dict:
+    """Each dialect's words in wordnet-words.txt, as `latin_words` maps them.
+    They are uncounted, so frequency 0 ranks them no higher than any readlex
+    word."""
+    words_by_dialect = {dialect: {} for dialect in DIALECTS}
+    with open(path, encoding="utf-8") as f:
+        for line_number, line in enumerate(f, 1):
+            if line.startswith("#"):
+                continue
+            word, readings, dialects = line.rstrip("\n").split("\t")
+            entry = (0, pos_column.parse_readings(readings, path, line_number))
+            for dialect in dialects.split(","):
+                words_by_dialect[dialect][word] = entry
+    return words_by_dialect
+
+
+def words_to_add(wordnet_words: dict, readlex_words) -> dict:
+    """The `wordnet_words` readlex does not spell, in any casing."""
+    known = {latin.lower() for latin in readlex_words}
+    return {word: entry for word, entry in wordnet_words.items()
+            if word not in known}
+
+
 def load_readlex(readlex_path: Path) -> tuple:
-    """Every Latin word of readlex, and each dialect's words, as `latin_words`
-    maps them."""
+    """Every Latin word of readlex, and each dialect's words with its share of
+    WordNet's, as `latin_words` maps them."""
     print(f"Loading {readlex_path}...")
     with open(readlex_path) as f:
         data = json.load(f)
@@ -143,9 +176,11 @@ def load_readlex(readlex_path: Path) -> tuple:
     spellings = readlex_spellings(data)
     readings = readings_by_surface(data)
     every_word = latin_words(data, suppressed_slots, lambda latin: True)
+    wordnet_words = load_wordnet_words(WORDNET_WORDS_PATH)
     words_by_dialect = {
         dialect: latin_words(data, suppressed_slots,
                              spelled_in(dialect, spellings, readings))
+        | words_to_add(wordnet_words[dialect], readings)
         for dialect in DIALECTS
     }
     return every_word, words_by_dialect
@@ -188,17 +223,10 @@ def write_dictionary(entries: dict, output_path: Path):
 
 def main():
     # Paths
-    script_dir = Path(__file__).parent
-    # The pinned submodule, not a home-directory checkout: readlex is an input
-    # this repo versions, so the build must not depend on where a particular
-    # machine happens to have cloned it.
-    readlex_path = (
-        script_dir.parent / "external" / "shaw-spell-data" / "readlex.json"
-    )
-    output_dir = script_dir.parent / "Resources"
+    output_dir = SCRIPT_DIR.parent / "Resources"
 
-    if not readlex_path.exists():
-        print(f"❌ Error: {readlex_path} not found")
+    if not READLEX_PATH.exists():
+        print(f"❌ Error: {READLEX_PATH} not found")
         print("   The shaw-spell-data submodule is not initialised. Run, from")
         print("   the repository root:")
         print("   git submodule update --init external/shaw-spell-data")
@@ -206,11 +234,12 @@ def main():
 
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    every_word, words_by_dialect = load_readlex(readlex_path)
-    write_word_frequencies(every_word, script_dir / "latin-word-frequencies.txt")
+    every_word, words_by_dialect = load_readlex(READLEX_PATH)
+    write_word_frequencies(every_word, SCRIPT_DIR / "latin-word-frequencies.txt")
     for dialect, words in words_by_dialect.items():
-        print(f"   {dialect}: {len(every_word) - len(words)} of "
-              f"{len(every_word)} words are the other dialect's spelling")
+        print(f"   {dialect}: {len(every_word.keys() - words.keys())} of "
+              f"{len(every_word)} words are the other dialect's spelling, and "
+              f"{len(words.keys() - every_word.keys())} come from WordNet")
         write_dictionary(words, output_dir / f"latin-{dialect}-dictionary.txt")
 
     print("\n✅ Latin dictionary generation complete!")
