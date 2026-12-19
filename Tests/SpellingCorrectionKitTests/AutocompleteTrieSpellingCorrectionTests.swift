@@ -61,6 +61,9 @@ struct AutocompleteTrieSpellingCorrectionTests {
         )
     }
 
+    private static let correctedCompletionOfOneSubstitution =
+        SpellingCorrectionRule.baselineWeight + AutocompleteTrie.correctedCompletionWeight
+
     /// Build a small trie of CORRECT dictionary words (word is its own
     /// correction, matching the production dictionary which no longer stores
     /// misspellings).
@@ -353,7 +356,7 @@ struct AutocompleteTrieSpellingCorrectionTests {
         // belongs) is no word, and no word starts with it. The merger rule
         // 𐑭 → 𐑪 lands on 𐑣𐑪𐑤𐑦𐑛 — a valid prefix that is NOT itself a word
         // — and that prefix's completions bubble up, each scored by its OWN
-        // frequency penalized once, so the commoner completion ranks first.
+        // frequency, so the commoner completion ranks first.
         let trie = makeTrie([("𐑣𐑪𐑤𐑦𐑛𐑱", 900), ("𐑣𐑪𐑤𐑦𐑛𐑱𐑟", 300)])
 
         let results = trie.lookUpUnderIGC("𐑣𐑭𐑤𐑦𐑛", rules: SpellingCorrectionRules.directedRules).corrections
@@ -361,19 +364,22 @@ struct AutocompleteTrieSpellingCorrectionTests {
         #expect(results.map(\.word) == ["𐑣𐑪𐑤𐑦𐑛𐑱", "𐑣𐑪𐑤𐑦𐑛𐑱𐑟"])
         #expect(results.map(\.substitutionCount) == [1, 1])
         // Typed word is 5 chars. Completions are 6 and 7 chars → extraChars 1
-        // and 2. Each scored by its OWN frequency, penalized once:
-        //   𐑣𐑪𐑤𐑦𐑛𐑱  = log(900) − 3.0 − 0.1·1 ≈ 3.702
-        //   𐑣𐑪𐑤𐑦𐑛𐑱𐑟 = log(300) − 3.0 − 0.1·2 ≈ 2.504
+        // and 2. Each completes a corrected landing, so pays the 2.0 charge:
+        //   𐑣𐑪𐑤𐑦𐑛𐑱  = log(900) − 3.0 − 2.0 − 0.1·1² ≈ 1.702
+        //   𐑣𐑪𐑤𐑦𐑛𐑱𐑟 = log(300) − 3.0 − 2.0 − 0.1·2² ≈ 0.304
         #expect(results.map(\.score) == [
-            expectedScore(frequency: 900, substitutions: 1, completedLength: 6, typedLength: 5),
-            expectedScore(frequency: 300, substitutions: 1, completedLength: 7, typedLength: 5),
+            expectedScore(frequency: 900, editWeight: Self.correctedCompletionOfOneSubstitution,
+                          completedLength: 6, typedLength: 5),
+            expectedScore(frequency: 300, editWeight: Self.correctedCompletionOfOneSubstitution,
+                          completedLength: 7, typedLength: 5),
         ])
     }
 
     @Test func wordLandingAlsoBubblesItsCompletions() {
         // 𐑢𐑼𐑛 is both a word and a prefix of 𐑢𐑼𐑛𐑟. Landing on it via
-        // 𐑩𐑮 → 𐑼 yields the word itself AND its completion, each penalized
-        // once and scored by its own frequency.
+        // 𐑩𐑮 → 𐑼 yields the word itself AND its completion, each scored by
+        // its own frequency; the completion also pays for completing a
+        // corrected landing.
         let trie = makeTrie([("𐑢𐑼𐑛", 1000), ("𐑢𐑼𐑛𐑟", 400)])
 
         let results = trie.lookUpUnderIGC("𐑢𐑩𐑮𐑛", rules: SpellingCorrectionRules.directedRules).corrections
@@ -381,12 +387,13 @@ struct AutocompleteTrieSpellingCorrectionTests {
         #expect(results.map(\.word) == ["𐑢𐑼𐑛", "𐑢𐑼𐑛𐑟"])
         #expect(results.map(\.substitutionCount) == [1, 1])
         // Typed word is 4 chars. 𐑢𐑼𐑛 (3 chars) and 𐑢𐑼𐑛𐑟 (4 chars) are both
-        // ≤ typed length → extraChars 0. Each scored by its own frequency:
+        // ≤ typed length → extraChars 0:
         //   𐑢𐑼𐑛  = log(1000) − 3.0 ≈ 3.908
-        //   𐑢𐑼𐑛𐑟 = log(400) − 3.0 ≈ 2.991
+        //   𐑢𐑼𐑛𐑟 = log(400) − 3.0 − 2.0 ≈ 0.991
         #expect(results.map(\.score) == [
             expectedScore(frequency: 1000, substitutions: 1, completedLength: 3, typedLength: 4),
-            expectedScore(frequency: 400, substitutions: 1, completedLength: 4, typedLength: 4),
+            expectedScore(frequency: 400, editWeight: Self.correctedCompletionOfOneSubstitution,
+                          completedLength: 4, typedLength: 4),
         ])
     }
 
@@ -737,7 +744,10 @@ struct AutocompleteTrieSpellingCorrectionTests {
         #expect(results.map(\.word) == ["𐑩𐑚𐑩𐑒𐑼𐑛"])
         #expect(results.first?.substitutionCount == 2)
         #expect(results.first?.score == expectedScore(
-            frequency: 500, substitutions: 2, completedLength: 6, typedLength: 5))
+            frequency: 500,
+            editWeight: 2 * SpellingCorrectionRule.baselineWeight + AutocompleteTrie.correctedCompletionWeight,
+            completedLength: 6,
+            typedLength: 5))
     }
 
     @Test func halfLigatureDoesNotFireMidWord() {
@@ -1226,11 +1236,12 @@ struct AutocompleteTrieSpellingCorrectionTests {
         // "x" lands on the "don" prefix, whose precomputed completions include
         // "don'tx" — landings bubble their completions regardless of this
         // transition — so asserting absence is impossible here. The
-        // DERIVATION COST is the observable: the deletion route costs the
-        // baseline 3.0, whereas a speculative insertion that landed past the
+        // DERIVATION COST is the observable: the deletion route costs
+        // `deletionEditWeight` plus the charge for completing a corrected
+        // landing, whereas a speculative insertion that landed past the
         // apostrophe without a matching continuation would have cost only
-        // `separatorInsertionEditWeight` (1.0) and produced a visibly higher
-        // score. Seeing the baseline proves the insertion refused to fire.
+        // `separatorInsertionEditWeight` and produced a visibly higher score.
+        // Seeing the deletion's price proves the insertion refused to fire.
         let trie = makeTrie([("don'tx", 1000)])
 
         let results = trie.lookUpUnderIGC("donx", rules: []).corrections
@@ -1238,7 +1249,7 @@ struct AutocompleteTrieSpellingCorrectionTests {
         #expect(results.map(\.word) == ["don'tx"])
         #expect(results.first?.score == expectedScore(
             frequency: 1000,
-            editWeight: AutocompleteTrie.deletionEditWeight,
+            editWeight: AutocompleteTrie.deletionEditWeight + AutocompleteTrie.correctedCompletionWeight,
             completedLength: 6,
             typedLength: 4,
             separators: 1))
@@ -1520,7 +1531,7 @@ struct AutocompleteTrieSpellingCorrectionTests {
         #expect(results.map(\.word) == ["abc"])
         #expect(results.first?.score == expectedScore(
             frequency: 1000,
-            editWeight: AutocompleteTrie.deletionEditWeight,
+            editWeight: AutocompleteTrie.deletionEditWeight + AutocompleteTrie.correctedCompletionWeight,
             completedLength: 3,
             typedLength: 2))
     }

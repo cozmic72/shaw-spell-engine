@@ -404,6 +404,13 @@ struct EditCost {
                  typedEndingCount: typedEndingCount)
     }
 
+    /// What a word completed below this path's landing costs.
+    var completingTheLanding: EditCost {
+        guard correctedASlip else { return self }
+        return EditCost(editCount: editCount, weight: weight + AutocompleteTrie.correctedCompletionWeight,
+                        correctedASlip: true, typedEndingCount: typedEndingCount)
+    }
+
     /// This cost plus one WORD-FORMATION step — counted against the budget
     /// like an edit, but spelling a correct word rather than repairing a wrong
     /// one. It adds no weight: what a formed word costs is already in the
@@ -941,7 +948,7 @@ extension AutocompleteTrie {
                 let spelled = surface(of: completionIndex,
                                       below: landing.nodeIndex,
                                       spelling: landing.spelledWord)
-                cost.recordAsBest(
+                cost.completingTheLanding.recordAsBest(
                     in: &wordCandidates,
                     at: Landing(nodeIndex: completionIndex,
                                 spelling: spelled,
@@ -1173,7 +1180,7 @@ extension AutocompleteTrie {
         // also what keeps the graft prefix-only — an ending must continue what
         // was typed, never replace it.
         if position == typedChars.count {
-            expandInflections(of: landing, cost: cost, landings: &landings)
+            expandInflections(of: landing, cost: cost.completingTheLanding, landings: &landings)
         }
 
         // Whole typed word consumed: record the landing. Under the unified

@@ -448,6 +448,13 @@ extension AutocompleteTrie {
     /// rule set.
     static let rootReentryEditWeight: Double = 3.0
 
+    /// Log-space weight for completing a CORRECTED spelling: a guess at
+    /// letters the user never typed, stacked on a repair of the ones they
+    /// did. Without it the completion pays only `lengthPenalty`, and the
+    /// inflection of a respelled word outranks the respelling whenever it is
+    /// the commoner of the two.
+    static let correctedCompletionWeight: Double = 2.0
+
     /// `weight` for an edit that replaces or drops `typedCharacter`: more than
     /// any word can pay for a digit or a punctuation mark, which is typed on
     /// purpose. Infinite rather than merely large, because a correction of one

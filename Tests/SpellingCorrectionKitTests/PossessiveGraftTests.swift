@@ -318,6 +318,18 @@ struct PossessiveGraftTests {
         ).first { $0.word == word }?.score
     }
 
+    /// A graft completes the landing like any completion, so below a
+    /// corrected landing it pays the charge for completing a correction.
+    @Test func aGraftBelowACorrectedStemPaysForCompletingACorrection() throws {
+        let tolerance = 1e-9
+        let stem = try #require(Self.latinTrie.wordNodeIndex(for: "dog"))
+        let slipWeight = Self.latinTrie.logFrequency(ofStoredWordAt: stem)
+            - (try #require(latinScore(of: "dog", correcting: "dgo")))
+        let completed = try #require(latinScore(of: "dog's", correcting: "dog"))
+        let completedAfterASlip = try #require(latinScore(of: "dog's", correcting: "dgo"))
+        #expect(abs(completed - slipWeight - AutocompleteTrie.correctedCompletionWeight - completedAfterASlip) < tolerance)
+    }
+
     /// An insertion that crosses a mount crosses it as a graft: the form scores
     /// at its mount's price, less a letter's insertion — an ending
     /// changes the word's grammar, so its apostrophe is not a skipped
